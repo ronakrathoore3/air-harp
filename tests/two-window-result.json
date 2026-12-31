@@ -1,0 +1,175 @@
+{
+  "phases": {
+    "A_stageBasics": {
+      "hasStageHook": true,
+      "state": {
+        "framesReceived": 0,
+        "started": false,
+        "strings": 0,
+        "hasLiveString": false,
+        "drawnStrings": 0,
+        "audioState": "none",
+        "plucksPlayed": 0,
+        "snapsPlayed": 0,
+        "stretchActive": false,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      },
+      "title": "Air Harp — Stage"
+    },
+    "B_trackerStart": {
+      "ok": true,
+      "s": {
+        "running": true,
+        "modelReady": true,
+        "video": {
+          "readyState": 4,
+          "currentTime": 33.185914,
+          "videoWidth": 1280,
+          "videoHeight": 720
+        },
+        "rawHands": 0,
+        "drawnHands": 0,
+        "heldHands": 0,
+        "hands": [],
+        "strings": 0,
+        "hasLiveString": false,
+        "framesPosted": 1
+      }
+    },
+    "B_stageSync": {
+      "ok": true,
+      "s": {
+        "framesReceived": 11,
+        "started": true,
+        "strings": 0,
+        "hasLiveString": false,
+        "drawnStrings": 0,
+        "audioState": "running",
+        "plucksPlayed": 0,
+        "snapsPlayed": 0,
+        "stretchActive": false,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      }
+    },
+    "C_flicker": {
+      "trackerFrames": {
+        "total": 9,
+        "firstDrawnIdx": 0,
+        "drawn0AfterWarmup": 0,
+        "minDrawnAfterWarmup": 2,
+        "jitterMedianPx": 0,
+        "jitterMaxPx": 0
+      },
+      "trackerState": {
+        "drawnHands": 2,
+        "hasLiveString": true,
+        "framesPosted": 22
+      },
+      "stageState": {
+        "framesReceived": 22,
+        "started": true,
+        "strings": 0,
+        "hasLiveString": true,
+        "drawnStrings": 0,
+        "audioState": "running",
+        "plucksPlayed": 0,
+        "snapsPlayed": 0,
+        "stretchActive": true,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      },
+      "stageDrawFrames": 8,
+      "stageLiveFrames": 7
+    },
+    "D_commit": {
+      "tracker": {
+        "strings": 1,
+        "hasLiveString": false
+      },
+      "stage": {
+        "framesReceived": 26,
+        "started": true,
+        "strings": 1,
+        "hasLiveString": false,
+        "drawnStrings": 1,
+        "audioState": "running",
+        "plucksPlayed": 0,
+        "snapsPlayed": 0,
+        "stretchActive": false,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      }
+    },
+    "E_pluck": {
+      "stage": {
+        "framesReceived": 49,
+        "started": true,
+        "strings": 1,
+        "hasLiveString": false,
+        "drawnStrings": 1,
+        "audioState": "running",
+        "plucksPlayed": 2,
+        "snapsPlayed": 0,
+        "stretchActive": false,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      },
+      "tracker": {
+        "strings": 1
+      }
+    },
+    "F_break": {
+      "tracker": {
+        "strings": 0
+      },
+      "stage": {
+        "framesReceived": 84,
+        "started": true,
+        "strings": 0,
+        "hasLiveString": false,
+        "drawnStrings": 0,
+        "audioState": "running",
+        "plucksPlayed": 2,
+        "snapsPlayed": 1,
+        "stretchActive": false,
+        "hasVideoElement": false,
+        "W": 880,
+        "H": 640
+      }
+    }
+  },
+  "checks": {
+    "stageHasNoVideo": true,
+    "stageReceivingFrames": true,
+    "stageAudioState": "running",
+    "zeroBlankSkeletonFrames": true,
+    "trackerHasLiveString": true,
+    "stageShowsLiveString": true,
+    "framesPostedFlowing": true,
+    "stringCommittedBothWindows": true,
+    "pluckPlayedInStage": true,
+    "snapPlayedInStage": true,
+    "stringRemovedBothWindows": true,
+    "noExternalRequests": true
+  },
+  "pageCount": 2,
+  "trackerUrl": "airharp://app/index.html",
+  "stageUrl": "airharp://app/stage.html",
+  "screenshots": [
+    "tests/shot-twowin-tracker.png",
+    "tests/shot-twowin-stage.png"
+  ],
+  "ok": true,
+  "consoleErrors": {
+    "tracker": [],
+    "stage": []
+  },
+  "externalRequests": []
+}

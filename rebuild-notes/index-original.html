@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Air Harp</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #07070c;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #fff;
+    overscroll-behavior: none;
+  }
+  #cam {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    background: #07070c;
+  }
+  #stage {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    touch-action: none;
+  }
+  /* ---------- Start overlay ---------- */
+  #overlay {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 22px;
+    background: radial-gradient(120% 90% at 50% 30%, #141422 0%, #07070c 70%);
+    z-index: 10;
+    padding: 24px;
+    text-align: center;
+    transition: opacity .5s ease;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  #startBtn {
+    appearance: none;
+    border: 1px solid rgba(255,255,255,.28);
+    background: rgba(255,255,255,.08);
+    color: #fff;
+    font: 600 20px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    letter-spacing: .04em;
+    padding: 18px 54px;
+    min-height: 56px;
+    border-radius: 999px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }
+  #startBtn:active { background: rgba(255,255,255,.18); }
+  #startBtn[disabled] { opacity: .55; cursor: default; }
+  #hint {
+    margin: 0;
+    font-size: 14px;
+    letter-spacing: .02em;
+    color: rgba(255,255,255,.55);
+  }
+  #err {
+    margin: 0;
+    max-width: 420px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #ff9a9a;
+    display: none;
+  }
+  /* ---------- fleeting hint while playing ---------- */
+  #liveHint {
+    position: fixed;
+    left: 50%; bottom: max(20px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    font-size: 13px;
+    letter-spacing: .02em;
+    color: rgba(255,255,255,.75);
+    background: rgba(8,8,14,.45);
+    padding: 8px 16px;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+    z-index: 5;
+    white-space: nowrap;
+  }
+  #liveHint.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="stage"></canvas>
+
+<div id="liveHint">Pinch with both hands and pull apart</div>
+
+<div id="overlay">
+  <button id="startBtn" type="button">Start</button>
+  <p id="hint">Pinch with both hands and pull apart</p>
+  <p id="err"></p>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   Air Harp — webcam hand-tracking string instrument
+   MediaPipe Tasks Vision HandLandmarker + Web Audio
+   ============================================================ */
+
+var video = document.getElementById('cam');
+var canvas = document.getElementById('stage');
+var ctx = canvas.getContext('2d');
+var overlay = document.getElementById('overlay');
+var startBtn = document.getElementById('startBtn');
+var errEl = document.getElementById('err');
+var liveHint = document.getElementById('liveHint');
+
+var W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------- Notes: C major, C4..C6 ---------------- */
+var NOTE_COLORS = {
+  Do: '#bfe9ff', Re: '#b388ff', Mi: '#ff7eb6', Fa: '#7dffb2',
+  Sol: '#ffd84d', La: '#ff9d57', Si: '#ff6b6b'
+};
+var SCALE_STEPS = [
+  { off: 0,  name: 'Do'  },
+  { off: 2,  name: 'Re'  },
+  { off: 4,  name: 'Mi'  },
+  { off: 5,  name: 'Fa'  },
+  { off: 7,  name: 'Sol' },
+  { off: 9,  name: 'La'  },
+  { off: 11, name: 'Si'  }
+];
+var NOTE_TABLE = [];
+(function buildNotes() {
+  for (var midi = 60; midi <= 84; midi++) {
+    var off = ((midi - 60) % 12 + 12) % 12;
+    for (var i = 0; i < SCALE_STEPS.length; i++) {
+      if (SCALE_STEPS[i].off === off) {
+        NOTE_TABLE.push({
+          midi: midi,
+          name: SCALE_STEPS[i].name,
+          color: NOTE_COLORS[SCALE_STEPS[i].name],
+          freq: 440 * Math.pow(2, (midi - 69) / 12)
+        });
+      }
+    }
+  }
+})();
+
+function noteForLength(lenPx) {
+  var diag = Math.hypot(W, H) || 1;
+  var minL = 0.08 * diag, maxL = 0.95 * diag;
+  var t = (Math.log(Math.max(lenPx, 1)) - Math.log(minL)) / (Math.log(maxL) - Math.log(minL));
+  t = Math.max(0, Math.min(1, t));
+  var target = 84 - t * 24; /* C6 (short) down to C4 (long) */
+  var best = NOTE_TABLE[0], bd = 1e9;
+  for (var i = 0; i < NOTE_TABLE.length; i++) {
+    var d = Math.abs(NOTE_TABLE[i].midi - target);
+    if (d < bd) { bd = d; best = NOTE_TABLE[i]; }
+  }
+  return best;
+}
+
+/* ---------------- Geometry helpers ---------------- */
+function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+/* closest point on segment a-b to p; returns {x,y,t,d} */
+function segClosest(px, py, ax, ay, bx, by) {
+  var dx = bx - ax, dy = by - ay;
+  var l2 = dx * dx + dy * dy;
+  var t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+  t = clamp(t, 0, 1);
+  var x = ax + t * dx, y = ay + t * dy;
+  return { x: x, y: y, t: t, d: Math.hypot(px - x, py - y) };
+}
+/* signed distance to the infinite line through a-b */
+function segSigned(px, py, ax, ay, bx, by) {
+  var dx = bx - ax, dy = by - ay;
+  var len = Math.hypot(dx, dy) || 1;
+  return ((px - ax) * dy - (py - ay) * dx) / len;
+}
+
+/* ---------------- Audio ---------------- */
+var AC = null, master = null, verbSend = null, delaySend = null;
+var pluckCache = {};
+
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  var Ctor = window.AudioContext || window.webkitAudioContext;
+  AC = new Ctor();
+
+  master = AC.createGain();
+  master.gain.value = 0.9;
+  master.connect(AC.destination);
+
+  /* generated-impulse reverb */
+  var verb = AC.createConvolver();
+  verb.buffer = makeImpulse(1.9, 2.6);
+  var verbGain = AC.createGain(); verbGain.gain.value = 0.5;
+  verb.connect(verbGain); verbGain.connect(master);
+  verbSend = AC.createGain(); verbSend.gain.value = 1;
+  verbSend.connect(verb);
+
+  /* airy feedback delay */
+  var dly = AC.createDelay(1); dly.delayTime.value = 0.27;
+  var fb = AC.createGain(); fb.gain.value = 0.34;
+  var dGain = AC.createGain(); dGain.gain.value = 0.16;
+  dly.connect(fb); fb.connect(dly);
+  dly.connect(dGain); dGain.connect(master);
+  delaySend = AC.createGain(); delaySend.gain.value = 1;
+  delaySend.connect(dly);
+}
+
+function makeImpulse(seconds, decayPow) {
+  var sr = AC.sampleRate, len = Math.floor(sr * seconds);
+  var buf = AC.createBuffer(2, len, sr);
+  for (var ch = 0; ch < 2; ch++) {
+    var d = buf.getChannelData(ch);
+    for (var i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decayPow);
+    }
+  }
+  return buf;
+}
+
+/* Karplus-Strong plucked string buffer, cached per frequency */
+function pluckBuffer(freq) {
+  var key = Math.round(freq * 10);
+  if (pluckCache[key]) return pluckCache[key];
+  var sr = AC.sampleRate, seconds = 2.0, len = Math.floor(sr * seconds);
+  var buf = AC.createBuffer(1, len, sr);
+  var out = buf.getChannelData(0);
+  var N = Math.max(2, Math.round(sr / freq));
+  var ring = new Float32Array(N);
+  for (var i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+  var idx = 0;
+  var damp = freq > 700 ? 0.994 : 0.9965;
+  for (var n = 0; n < len; n++) {
+    var cur = ring[idx];
+    var nxt = ring[(idx + 1) % N];
+    var v = damp * 0.5 * (cur + nxt);
+    ring[idx] = v;
+    /* gentle overall fade so the tail always lands by ~2 s */
+    out[n] = cur * Math.pow(1 - n / len, 0.35);
+    idx = (idx + 1) % N;
+  }
+  pluckCache[key] = buf;
+  return buf;
+}
+
+function playPluck(freq, velocity01) {
+  if (!AC) return;
+  var src = AC.createBufferSource();
+  src.buffer = pluckBuffer(freq);
+  var lp = AC.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = clamp(freq * 7, 1200, 9000);
+  lp.Q.value = 0.4;
+  var g = AC.createGain();
+  g.gain.value = 0.25 + 0.75 * clamp(velocity01, 0, 1);
+  src.connect(lp); lp.connect(g);
+  g.connect(master); g.connect(verbSend); g.connect(delaySend);
+  src.start();
+}
+
+function playSnap() {
+  if (!AC) return;
+  var t = AC.currentTime;
+  /* noise crack */
+  var sr = AC.sampleRate, len = Math.floor(sr * 0.16);
+  var buf = AC.createBuffer(1, len, sr);
+  var d = buf.getChannelData(0);
+  for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+  var src = AC.createBufferSource(); src.buffer = buf;
+  var bp = AC.createBiquadFilter();
+  bp.type = 'bandpass'; bp.Q.value = 0.8;
+  bp.frequency.setValueAtTime(3400, t);
+  bp.frequency.exponentialRampToValueAtTime(420, t + 0.14);
+  var g = AC.createGain();
+  g.gain.setValueAtTime(0.85, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  src.connect(bp); bp.connect(g); g.connect(master); g.connect(verbSend);
+  src.start(t);
+  /* low thump of the string letting go */
+  var o = AC.createOscillator(); o.type = 'square';
+  o.frequency.setValueAtTime(190, t);
+  o.frequency.exponentialRampToValueAtTime(38, t + 0.09);
+  var og = AC.createGain();
+  og.gain.setValueAtTime(0.28, t);
+  og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+  o.connect(og); og.connect(master);
+  o.start(t); o.stop(t + 0.12);
+}
+
+/* continuous stretch tone with portamento */
+var stretchOsc = null, stretchGain = null, stretchFilter = null;
+function stretchToneStart(freq) {
+  if (!AC || stretchOsc) return;
+  stretchOsc = AC.createOscillator();
+  stretchOsc.type = 'triangle';
+  stretchOsc.frequency.value = freq;
+  var o2 = AC.createOscillator();
+  o2.type = 'sine';
+  o2.frequency.value = freq;
+  stretchFilter = AC.createBiquadFilter();
+  stretchFilter.type = 'lowpass'; stretchFilter.frequency.value = 1400;
+  stretchGain = AC.createGain();
+  stretchGain.gain.value = 0;
+  stretchGain.gain.setTargetAtTime(0.055, AC.currentTime, 0.08);
+  stretchOsc.connect(stretchFilter);
+  o2.connect(stretchFilter);
+  stretchFilter.connect(stretchGain);
+  stretchGain.connect(master); stretchGain.connect(verbSend);
+  stretchOsc._o2 = o2;
+  stretchOsc.start(); o2.start();
+}
+function stretchToneUpdate(freq, valid) {
+  if (!AC || !stretchOsc) return;
+  var t = AC.currentTime;
+  stretchOsc.frequency.setTargetAtTime(freq, t, 0.055);
+  stretchOsc._o2.frequency.setTargetAtTime(freq, t, 0.055);
+  stretchGain.gain.setTargetAtTime(valid ? 0.06 : 0.028, t, 0.09);
+}
+function stretchToneStop() {
+  if (!AC || !stretchOsc) return;
+  var o = stretchOsc, o2 = stretchOsc._o2, g = stretchGain;
+  stretchOsc = null; stretchGain = null; stretchFilter = null;
+  g.gain.setTargetAtTime(0, AC.currentTime, 0.05);
+  setTimeout(function () { try { o.stop(); o2.stop(); } catch (e) {} }, 350);
+}
+
+/* ---------------- State ---------------- */
+var strings = [];       /* fixed strings */
+var particles = [];     /* pluck sparks */
+var bursts = [];        /* break starbursts */
+var liveString = null;  /* {x1,y1,x2,y2,note,len,valid} while both pinch */
+var nextId = 1;
+
+var HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
+];
+var FINGERTIPS = [4, 8, 12, 16, 20];
+
+/* per-hand tracked state, keyed by hand index in results */
+var handState = [
+  { pinching: false, fist: false, cx: 0, cy: 0, pcx: 0, pcy: 0, speed: 0, seen: false },
+  { pinching: false, fist: false, cx: 0, cy: 0, pcx: 0, pcy: 0, speed: 0, seen: false }
+];
+/* previous fingertip positions: key "handIdx-tipIdx" -> {x,y,t} */
+var tipPrev = {};
+
+function makeString(x1, y1, x2, y2, note, len) {
+  return {
+    id: nextId++, x1: x1, y1: y1, x2: x2, y2: y2,
+    note: note, len: len,
+    vibT0: -1, vibAmp: 0,
+    lastPluck: 0,
+    breakT0: -1, breakX: 0, breakY: 0
+  };
+}
+
+/* ---------------- Particles ---------------- */
+function spawnSparks(x, y, count) {
+  for (var i = 0; i < count; i++) {
+    var a = Math.random() * Math.PI * 2;
+    var sp = 60 + Math.random() * 240;
+    particles.push({
+      x: x, y: y,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30,
+      t0: performance.now(), life: 600
+    });
+  }
+  if (particles.length > 260) particles.splice(0, particles.length - 260);
+}
+function spawnBurst(x, y) {
+  var rays = [];
+  for (var i = 0; i < 20; i++) {
+    rays.push({ a: (i / 20) * Math.PI * 2 + Math.random() * 0.25, len: 22 + Math.random() * 42 });
+  }
+  bursts.push({ x: x, y: y, t0: performance.now(), rays: rays });
+}
+
+/* ---------------- Hand analysis ---------------- */
+function analyseHand(lms, st, nowMs) {
+  /* lms: array of {x,y} in canvas px, already mirrored */
+  var wrist = lms[0], midMcp = lms[9];
+  var handSize = Math.max(10, dist(wrist.x, wrist.y, midMcp.x, midMcp.y));
+
+  /* pinch with hysteresis */
+  var pinchDist = dist(lms[4].x, lms[4].y, lms[8].x, lms[8].y);
+  var ratio = pinchDist / handSize;
+  if (!st.pinching && ratio < 0.32) st.pinching = true;
+  else if (st.pinching && ratio > 0.44) st.pinching = false;
+  var pinchPoint = { x: (lms[4].x + lms[8].x) / 2, y: (lms[4].y + lms[8].y) / 2 };
+
+  /* fist: no finger extended */
+  var tipIdx = [8, 12, 16, 20], pipIdx = [6, 10, 14, 18];
+  var extended = 0;
+  for (var i = 0; i < 4; i++) {
+    var dt = dist(lms[tipIdx[i]].x, lms[tipIdx[i]].y, wrist.x, wrist.y);
+    var dp = dist(lms[pipIdx[i]].x, lms[pipIdx[i]].y, wrist.x, wrist.y);
+    if (dt > dp * 1.12) extended++;
+  }
+  st.fist = (extended === 0);
+
+  /* centroid + speed (for the fist punch) */
+  var cx = 0, cy = 0;
+  for (var j = 0; j < lms.length; j++) { cx += lms[j].x; cy += lms[j].y; }
+  cx /= lms.length; cy /= lms.length;
+  if (st.seen) {
+    var dtMs = Math.max(1, nowMs - (st.t || nowMs));
+    var inst = dist(cx, cy, st.cx, st.cy) / (dtMs / 1000);
+    st.speed = st.speed * 0.55 + inst * 0.45;
+    st.pcx = st.cx; st.pcy = st.cy;
+  }
+  st.cx = cx; st.cy = cy; st.t = nowMs; st.seen = true;
+
+  return { handSize: handSize, pinchPoint: pinchPoint };
+}
+
+/* ---------------- Interaction ---------------- */
+function tryPlucks(handsPx, nowMs) {
+  for (var hi = 0; hi < handsPx.length; hi++) {
+    var st = handState[hi];
+    if (st.fist) continue;
+    var lms = handsPx[hi];
+    for (var ti = 0; ti < FINGERTIPS.length; ti++) {
+      var tip = FINGERTIPS[ti];
+      var p = lms[tip];
+      var key = hi + '-' + tip;
+      var prev = tipPrev[key];
+      tipPrev[key] = { x: p.x, y: p.y, t: nowMs };
+      if (!prev) continue;
+      var dt = (nowMs - prev.t) / 1000;
+      if (dt <= 0) continue;
+      var speed = dist(p.x, p.y, prev.x, prev.y) / dt; /* px/s */
+      if (speed < 130) continue;
+      for (var si = 0; si < strings.length; si++) {
+        var s = strings[si];
+        if (s.breakT0 >= 0) continue;
+        if (nowMs - s.lastPluck < 280) continue;
+        var dPrev = segSigned(prev.x, prev.y, s.x1, s.y1, s.x2, s.y2);
+        var dCur = segSigned(p.x, p.y, s.x1, s.y1, s.x2, s.y2);
+        var cp = segClosest(p.x, p.y, s.x1, s.y1, s.x2, s.y2);
+        var crossed = (dPrev > 0) !== (dCur > 0) && Math.abs(dCur) < 18 && cp.t > -0.04 && cp.t < 1.04;
+        var entered = Math.abs(dCur) < 12 && Math.abs(dPrev) >= 12 && cp.d < 12;
+        if (crossed || entered) {
+          s.lastPluck = nowMs;
+          s.vibT0 = nowMs;
+          s.vibAmp = clamp(speed / 55, 6, 20);
+          var vel = clamp(speed / 1600, 0.15, 1);
+          playPluck(s.note.freq, vel);
+          spawnSparks(cp.x, cp.y, 9);
+        }
+      }
+    }
+  }
+}
+
+function tryBreaks(handsPx, handInfos, nowMs) {
+  for (var hi = 0; hi < handsPx.length; hi++) {
+    var st = handState[hi];
+    if (!st.fist) continue;
+    if (st.speed < 620) continue;
+    var radius = handInfos[hi].handSize * 1.2;
+    for (var si = strings.length - 1; si >= 0; si--) {
+      var s = strings[si];
+      if (s.breakT0 >= 0) continue;
+      var cp = segClosest(st.cx, st.cy, s.x1, s.y1, s.x2, s.y2);
+      if (cp.d < radius) {
+        s.breakT0 = nowMs;
+        s.breakX = cp.x; s.breakY = cp.y;
+        spawnBurst(cp.x, cp.y);
+        playSnap();
+      }
+    }
+  }
+}
+
+/* ---------------- Drawing ---------------- */
+function roundRectPath(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPill(cx, cy, text, opts) {
+  ctx.save();
+  ctx.font = '700 ' + opts.font + 'px system-ui, sans-serif';
+  var tw = ctx.measureText(text).width;
+  var w = tw + opts.padX * 2, h = opts.font + opts.padY * 2;
+  var x = cx - w / 2, y = cy - h / 2;
+  roundRectPath(x, y, w, h, h / 2);
+  ctx.fillStyle = opts.bg;
+  ctx.fill();
+  if (opts.border) { ctx.strokeStyle = opts.border; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.fillStyle = opts.fg;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy + 0.5);
+  ctx.restore();
+  return { w: w, h: h };
+}
+
+function stringPath(s, nowMs, timeShift, out) {
+  /* builds polyline points for a (possibly vibrating) string */
+  var dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+  var len = Math.hypot(dx, dy) || 1;
+  var nx = -dy / len, ny = dx / len; /* perpendicular */
+  var vibT = s.vibT0 >= 0 ? (nowMs - timeShift - s.vibT0) / 1000 : -1;
+  var pts = [];
+  var SEG = 42;
+  for (var i = 0; i <= SEG; i++) {
+    var t = i / SEG;
+    var off = 0;
+    if (vibT >= 0 && vibT < 2.2) {
+      var vf = clamp(s.note.freq / 46, 6, 17); /* visual oscillation Hz */
+      off = s.vibAmp * Math.sin(Math.PI * t) *
+            Math.sin(2 * Math.PI * vf * vibT) *
+            Math.exp(-2.1 * vibT);
+    }
+    pts.push({ x: s.x1 + dx * t + nx * off, y: s.y1 + dy * t + ny * off, off: off });
+  }
+  out.pts = pts; out.nx = nx; out.ny = ny; out.vibT = vibT;
+  return out;
+}
+
+var _sp = {};
+function drawString(s, nowMs) {
+  var breaking = s.breakT0 >= 0;
+  var bAge = breaking ? (nowMs - s.breakT0) / 380 : 0;
+  var alpha = breaking ? Math.max(0, 1 - bAge) : 1;
+  var col = breaking ? '#ff7a3c' : s.note.color;
+
+  stringPath(s, nowMs, 0, _sp);
+  var pts = _sp.pts, vibT = _sp.vibT;
+  var ringing = vibT >= 0 && vibT < 2.2 && !breaking;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+
+  /* motion-blur ghost copies while ringing */
+  if (ringing) {
+    var shifts = [55, 110];
+    for (var g = 0; g < shifts.length; g++) {
+      var tmp = {};
+      stringPath(s, nowMs, shifts[g], tmp);
+      ctx.beginPath();
+      for (var i = 0; i < tmp.pts.length; i++) {
+        if (i === 0) ctx.moveTo(tmp.pts[i].x, tmp.pts[i].y);
+        else ctx.lineTo(tmp.pts[i].x, tmp.pts[i].y);
+      }
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = alpha * (g === 0 ? 0.20 : 0.10);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = alpha;
+  }
+
+  /* glow pass */
+  ctx.beginPath();
+  for (var j = 0; j < pts.length; j++) {
+    if (j === 0) ctx.moveTo(pts[j].x, pts[j].y);
+    else ctx.lineTo(pts[j].x, pts[j].y);
+  }
+  ctx.shadowColor = col;
+  ctx.shadowBlur = ringing ? 22 : 12;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = ringing ? 3.2 : 2;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  /* end caps + ruler ticks follow the resting (straight) geometry */
+  var dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+  var len = Math.hypot(dx, dy) || 1;
+  var nx = -dy / len, ny = dx / len;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2;
+  ctx.globalAlpha = alpha * 0.9;
+  var cap = 7;
+  ctx.beginPath();
+  ctx.moveTo(s.x1 - nx * cap, s.y1 - ny * cap);
+  ctx.lineTo(s.x1 + nx * cap, s.y1 + ny * cap);
+  ctx.moveTo(s.x2 - nx * cap, s.y2 - ny * cap);
+  ctx.lineTo(s.x2 + nx * cap, s.y2 + ny * cap);
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = alpha * 0.65;
+  ctx.beginPath();
+  for (var k = 1; k <= 6; k++) {
+    var t = k / 7;
+    var tx = s.x1 + dx * t, ty = s.y1 + dy * t;
+    ctx.moveTo(tx - nx * 3, ty - ny * 3);
+    ctx.lineTo(tx + nx * 3, ty + ny * 3);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  /* label pill at the left end */
+  var lx = s.x1 <= s.x2 ? s.x1 : s.x2;
+  var ly = s.x1 <= s.x2 ? s.y1 : s.y2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  drawPill(lx, ly - 15, s.note.name, {
+    font: 10, padX: 7, padY: 3,
+    bg: 'rgba(8,8,14,0.78)', fg: '#ffffff', border: col
+  });
+  ctx.restore();
+}
+
+function drawLiveString(ls) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (!ls.valid) {
+    ctx.setLineDash([7, 8]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ls.x1, ls.y1); ctx.lineTo(ls.x2, ls.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    ctx.shadowColor = ls.note.color;
+    ctx.shadowBlur = 16;
+    ctx.strokeStyle = ls.note.color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(ls.x1, ls.y1); ctx.lineTo(ls.x2, ls.y2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+  drawPill((ls.x1 + ls.x2) / 2, (ls.y1 + ls.y2) / 2 - 26, ls.note.name, {
+    font: 16, padX: 14, padY: 6,
+    bg: '#ffffff', fg: '#14141c', border: null
+  });
+}
+
+function drawParticles(nowMs) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  /* pluck sparks: short white dashes */
+  for (var i = particles.length - 1; i >= 0; i--) {
+    var p = particles[i];
+    var age = nowMs - p.t0;
+    if (age > p.life) { particles.splice(i, 1); continue; }
+    var t = age / 1000;
+    var x = p.x + p.vx * t, y = p.y + p.vy * t + 60 * t * t;
+    var a = 1 - age / p.life;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (a * 0.95).toFixed(3) + ')';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - p.vx * 0.022, y - p.vy * 0.022);
+    ctx.stroke();
+  }
+  /* break starbursts */
+  for (var b = bursts.length - 1; b >= 0; b--) {
+    var bu = bursts[b];
+    var bAge = nowMs - bu.t0;
+    if (bAge > 420) { bursts.splice(b, 1); continue; }
+    var bt = bAge / 420;
+    var ba = 1 - bt;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (ba * 0.95).toFixed(3) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (var r = 0; r < bu.rays.length; r++) {
+      var ray = bu.rays[r];
+      var inner = 4 + bt * 8;
+      var outer = inner + ray.len * (0.35 + 0.65 * bt);
+      ctx.moveTo(bu.x + Math.cos(ray.a) * inner, bu.y + Math.sin(ray.a) * inner);
+      ctx.lineTo(bu.x + Math.cos(ray.a) * outer, bu.y + Math.sin(ray.a) * outer);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHands(handsPx, handInfos) {
+  for (var hi = 0; hi < handsPx.length; hi++) {
+    var lms = handsPx[hi];
+    var st = handState[hi];
+    var info = handInfos[hi];
+
+    /* fist danger circle, under the skeleton */
+    if (st.fist) {
+      var r = info.handSize * 1.2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(st.cx, st.cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,90,90,0.30)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ff6b6b';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* skeleton */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,190,170,0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var c = 0; c < HAND_CONNECTIONS.length; c++) {
+      var a = lms[HAND_CONNECTIONS[c][0]], b = lms[HAND_CONNECTIONS[c][1]];
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    /* fingertip dots */
+    for (var ti = 0; ti < FINGERTIPS.length; ti++) {
+      var tip = FINGERTIPS[ti];
+      if (st.pinching && (tip === 4 || tip === 8)) continue; /* pinch glow replaces these */
+      var p = lms[tip];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(120,120,130,0.9)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* pinch glow */
+    if (st.pinching) {
+      var pp = info.pinchPoint;
+      ctx.save();
+      var grad = ctx.createRadialGradient(pp.x, pp.y, 0, pp.x, pp.y, 22);
+      grad.addColorStop(0, 'rgba(255,179,71,0.85)');
+      grad.addColorStop(0.35, 'rgba(255,150,50,0.45)');
+      grad.addColorStop(1, 'rgba(255,140,40,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(pp.x, pp.y, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(pp.x, pp.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffb347';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(pp.x, pp.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff3d6';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+/* ---------------- Main loop ---------------- */
+var landmarker = null;
+var running = false;
+var lastVideoTime = -1;
+var hintShown = false;
+
+function frame() {
+  if (!running) return;
+  requestAnimationFrame(frame);
+  var nowMs = performance.now();
+  ctx.clearRect(0, 0, W, H);
+
+  var handsPx = [], handInfos = [];
+
+  if (landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    var res = null;
+    try { res = landmarker.detectForVideo(video, nowMs); } catch (e) { res = null; }
+    if (res && res.landmarks) {
+      for (var hi = 0; hi < res.landmarks.length && hi < 2; hi++) {
+        var raw = res.landmarks[hi];
+        var px = [];
+        for (var li = 0; li < raw.length; li++) {
+          px.push({ x: (1 - raw[li].x) * W, y: raw[li].y * H });
+        }
+        handsPx.push(px);
+        handInfos.push(analyseHand(px, handState[hi], nowMs));
+      }
+      /* hands that vanished lose their state */
+      for (var s2 = handsPx.length; s2 < 2; s2++) {
+        handState[s2].seen = false;
+        handState[s2].pinching = false;
+        handState[s2].fist = false;
+        handState[s2].speed = 0;
+      }
+    }
+  }
+
+  /* ---- string creation: both hands pinching ---- */
+  var bothPinch = handsPx.length === 2 && handState[0].pinching && handState[1].pinching;
+  if (bothPinch) {
+    var p1 = handInfos[0].pinchPoint, p2 = handInfos[1].pinchPoint;
+    var len = dist(p1.x, p1.y, p2.x, p2.y);
+    var note = noteForLength(len);
+    var valid = len >= 0.08 * Math.hypot(W, H);
+    liveString = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, note: note, len: len, valid: valid };
+    if (!stretchOsc) stretchToneStart(note.freq);
+    stretchToneUpdate(note.freq, valid);
+  } else {
+    if (liveString) {
+      if (liveString.valid) {
+        strings.push(makeString(liveString.x1, liveString.y1, liveString.x2, liveString.y2, liveString.note, liveString.len));
+        while (strings.length > 12) strings.shift();
+        if (!hintShown) { hintShown = true; liveHint.classList.remove('show'); }
+      }
+      liveString = null;
+    }
+    if (stretchOsc) stretchToneStop();
+  }
+
+  /* ---- interactions ---- */
+  if (handsPx.length) {
+    tryBreaks(handsPx, handInfos, nowMs);
+    tryPlucks(handsPx, nowMs);
+  }
+
+  /* ---- retire broken strings after their fade ---- */
+  for (var bi = strings.length - 1; bi >= 0; bi--) {
+    if (strings[bi].breakT0 >= 0 && nowMs - strings[bi].breakT0 > 390) strings.splice(bi, 1);
+  }
+
+  /* ---- draw ---- */
+  for (var di = 0; di < strings.length; di++) drawString(strings[di], nowMs);
+  if (liveString) drawLiveString(liveString);
+  drawParticles(nowMs);
+  if (handsPx.length) drawHands(handsPx, handInfos);
+}
+
+/* ---------------- Boot ---------------- */
+/* Bundled MediaPipe assets: this build ships the vision bundle, the
+   WASM fileset and the hand_landmarker model inside the app, so
+   nothing is ever downloaded from a CDN at runtime (that download
+   was what broke the web version's camera start). The URLs are
+   resolved against the page URL because import() of a relative
+   specifier from a classic script fails. */
+var VISION_BUNDLE_URL = new URL('vendor/mediapipe/vision_bundle.mjs', location.href).href;
+var WASM_URL = new URL('vendor/mediapipe/wasm', location.href).href;
+var MODEL_URL = new URL('assets/hand_landmarker.task', location.href).href;
+
+async function loadLandmarker() {
+  var vision = await import(VISION_BUNDLE_URL);
+  var fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+  var modelUrl = MODEL_URL;
+  var opts = {
+    baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
+    runningMode: 'VIDEO',
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5
+  };
+  try {
+    return await vision.HandLandmarker.createFromOptions(fileset, opts);
+  } catch (e) {
+    opts.baseOptions.delegate = 'CPU';
+    return await vision.HandLandmarker.createFromOptions(fileset, opts);
+  }
+}
+
+/* The Start screen always shows the EXACT error name above the
+   plain-language guidance — never a generic failure. */
+function showStartError(msg, err) {
+  startBtn.disabled = false;
+  startBtn.textContent = 'Start';
+  var name = err && err.name ? err.name : '';
+  errEl.textContent = (name ? 'Error: ' + name + '. ' : '') + msg;
+  errEl.style.display = 'block';
+}
+
+function cameraErrorMessage(err) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return 'This build could not reach the camera API (not a secure context). Please report this — the app is supposed to run as a secure context.';
+  }
+  var name = err && err.name ? err.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Camera permission was denied. On Windows: Settings → Privacy & security → Camera — turn on "Camera access" and "Let apps access your camera", then press Start again. Also check any antivirus / Lenovo Vantage camera-privacy switch.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'No camera was found on this device. Connect a webcam (or enable the built-in camera in Device Manager), then press Start again.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'Your camera is busy in another app (Zoom, Teams, Windows Camera…). Close that app, then press Start again.';
+  }
+  if (name === 'NotSupportedError') {
+    return 'This device does not support the requested camera settings. Press Start to try again.';
+  }
+  return 'The camera failed to start. Press Start to try again; if it keeps failing, note the error name above.';
+}
+
+startBtn.addEventListener('click', async function () {
+  startBtn.disabled = true;
+  errEl.style.display = 'none';
+  startBtn.textContent = 'Starting…';
+  /* Camera first: audio unlocks and the camera stream starts from
+     this click; the hand-tracking model loads after the preview is
+     live, so a model problem can never mask a camera problem. */
+  var stream;
+  try {
+    initAudio();
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+  } catch (e) {
+    showStartError(cameraErrorMessage(e), e);
+    return;
+  }
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) { /* frame loop gates on readyState */ }
+  try {
+    landmarker = await loadLandmarker();
+  } catch (e) {
+    showStartError('The hand-tracking model failed to load. ' + (e && e.message ? e.message : ''), e);
+    return;
+  }
+  overlay.classList.add('hidden');
+  running = true;
+  liveHint.classList.add('show');
+  setTimeout(function () { liveHint.classList.remove('show'); }, 7000);
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>

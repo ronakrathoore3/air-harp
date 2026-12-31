@@ -1,0 +1,374 @@
+{
+  "phases": {
+    "p1_stable": {
+      "stats": {
+        "total": 10,
+        "durMs": 1815,
+        "drawn0": 0,
+        "drawn0NoDetect": 0,
+        "noDetectFrames": 0,
+        "detectThrew": 0,
+        "jitterMedianPx": 0,
+        "jitterP95Px": 0,
+        "jitterMaxPx": 0,
+        "maxDrawn0Run": 0,
+        "heldFrames": 0,
+        "minDrawn": 2,
+        "maxDrawn": 2
+      },
+      "state": {
+        "running": true,
+        "modelReady": true,
+        "video": {
+          "readyState": 4,
+          "currentTime": 23.907563,
+          "videoWidth": 1280,
+          "videoHeight": 720
+        },
+        "rawHands": 2,
+        "drawnHands": 2,
+        "heldHands": 0,
+        "hands": [
+          {
+            "seen": true,
+            "pinching": true,
+            "fist": false,
+            "cx": 759.3942857142856,
+            "cy": 311.8142857142858,
+            "wrist": {
+              "x": 738,
+              "y": 429.00000000000006
+            }
+          },
+          {
+            "seen": true,
+            "pinching": true,
+            "fist": false,
+            "cx": 343.39428571428573,
+            "cy": 311.8142857142858,
+            "wrist": {
+              "x": 322,
+              "y": 429.00000000000006
+            }
+          }
+        ],
+        "strings": 0,
+        "hasLiveString": true
+      },
+      "first5": [
+        {
+          "seq": 0,
+          "t": 23220.5,
+          "videoTime": 21.857657,
+          "newVideoFrame": true,
+          "detectRan": true,
+          "detectThrew": false,
+          "detectMs": 0,
+          "rawHands": 2,
+          "drawnHands": 2,
+          "heldHands": 0,
+          "jitterPx": null
+        },
+        {
+          "seq": 1,
+          "t": 23434.89999999944,
+          "videoTime": 22.107849,
+          "newVideoFrame": true,
+          "detectRan": true,
+          "detectThrew": false,
+          "detectMs": 0,
+          "rawHands": 2,
+          "drawnHands": 2,
+          "heldHands": 0,
+          "jitterPx": 0
+        },
+        {
+          "seq": 2,
+          "t": 23613.799999999814,
+          "videoTime": 22.30744,
+          "newVideoFrame": true,
+          "detectRan": true,
+          "detectThrew": false,
+          "detectMs": 0,
+          "rawHands": 2,
+          "drawnHands": 2,
+          "heldHands": 0,
+          "jitterPx": 0
+        },
+        {
+          "seq": 3,
+          "t": 24135.89999999944,
+          "videoTime": 22.807234,
+          "newVideoFrame": true,
+          "detectRan": true,
+          "detectThrew": false,
+          "detectMs": 0,
+          "rawHands": 2,
+          "drawnHands": 2,
+          "heldHands": 0,
+          "jitterPx": 0
+        },
+        {
+          "seq": 4,
+          "t": 24298.099999999627,
+          "videoTime": 22.957848,
+          "newVideoFrame": true,
+          "detectRan": true,
+          "detectThrew": false,
+          "detectMs": 0,
+          "rawHands": 2,
+          "drawnHands": 2,
+          "heldHands": 0,
+          "jitterPx": 0
+        }
+      ]
+    },
+    "p2_dropout70ms": {
+      "before": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2
+      },
+      "midGap": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2,
+        "heldHands": 0,
+        "rawHands": 2
+      },
+      "after": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2
+      },
+      "stats": {
+        "total": 2,
+        "durMs": 189,
+        "drawn0": 0,
+        "drawn0NoDetect": 0,
+        "noDetectFrames": 0,
+        "detectThrew": 0,
+        "jitterMedianPx": 0,
+        "jitterP95Px": 0,
+        "jitterMaxPx": 0,
+        "maxDrawn0Run": 0,
+        "heldFrames": 0,
+        "minDrawn": 2,
+        "maxDrawn": 2
+      },
+      "logDuringGapNote": "log spans clear->70ms null->400ms resumed"
+    },
+    "p2b_dropout70ms_emptyArray": {
+      "before": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2
+      },
+      "midGap": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2,
+        "heldHands": 0,
+        "rawHands": 2
+      },
+      "after": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2
+      },
+      "stats": {
+        "total": 3,
+        "durMs": 314,
+        "drawn0": 0,
+        "drawn0NoDetect": 0,
+        "noDetectFrames": 0,
+        "detectThrew": 0,
+        "jitterMedianPx": 0,
+        "jitterP95Px": 0,
+        "jitterMaxPx": 0,
+        "maxDrawn0Run": 0,
+        "heldFrames": 0,
+        "minDrawn": 2,
+        "maxDrawn": 2
+      }
+    },
+    "p3_dropout700ms": {
+      "pre": {
+        "hasLiveString": true,
+        "strings": 0,
+        "drawnHands": 2
+      },
+      "samples": [
+        {
+          "dtMs": 89,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": true,
+          "strings": 0
+        },
+        {
+          "dtMs": 101,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": true,
+          "strings": 0
+        },
+        {
+          "dtMs": 189,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 200,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 289,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 300,
+          "drawnHands": 2,
+          "heldHands": 2,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 351,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 400,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 489,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 500,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 550,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 600,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 650,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        },
+        {
+          "dtMs": 702,
+          "drawnHands": 0,
+          "heldHands": 0,
+          "hasLiveString": false,
+          "strings": 1
+        }
+      ],
+      "after": {
+        "running": true,
+        "modelReady": true,
+        "video": {
+          "readyState": 4,
+          "currentTime": 25.857161,
+          "videoWidth": 1280,
+          "videoHeight": 720
+        },
+        "rawHands": 0,
+        "drawnHands": 0,
+        "heldHands": 0,
+        "hands": [],
+        "strings": 1,
+        "hasLiveString": false
+      },
+      "stats": {
+        "total": 4,
+        "durMs": 486,
+        "drawn0": 2,
+        "drawn0NoDetect": 0,
+        "noDetectFrames": 0,
+        "detectThrew": 0,
+        "jitterMedianPx": 0,
+        "jitterP95Px": 0,
+        "jitterMaxPx": 0,
+        "maxDrawn0Run": 2,
+        "heldFrames": 2,
+        "minDrawn": 0,
+        "maxDrawn": 2
+      }
+    }
+  },
+  "errors": [],
+  "pageUrl": "airharp://app/index.html",
+  "hookBeforeStart": "object v1 methods:version,state,enableFrameLog,disableFrameLog,getFrameLog,clearFrameLog,injectLandmarks",
+  "startState": {
+    "ok": true,
+    "s": {
+      "running": true,
+      "modelReady": true,
+      "video": {
+        "readyState": 4,
+        "currentTime": 8.507489,
+        "videoWidth": 1280,
+        "videoHeight": 720
+      },
+      "rawHands": 0,
+      "drawnHands": 0,
+      "heldHands": 0,
+      "hands": [],
+      "strings": 0,
+      "hasLiveString": false
+    }
+  },
+  "finalState": {
+    "running": true,
+    "modelReady": true,
+    "video": {
+      "readyState": 4,
+      "currentTime": 26.50744,
+      "videoWidth": 1280,
+      "videoHeight": 720
+    },
+    "rawHands": 0,
+    "drawnHands": 0,
+    "heldHands": 0,
+    "hands": [],
+    "strings": 1,
+    "hasLiveString": false
+  },
+  "ok": true,
+  "consoleErrors": []
+}
